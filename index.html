@@ -4,10 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>タロット占い</title>
+<meta name="claude:search" content="タロットカードを引いて占うアプリ。デッキとスプレッドを選び、カードをかき混ぜてめくると鑑定結果が出る。結果からClaudeにくわしい読み解きを頼めて、履歴に残せる。やわらかい紫の星空のデザイン。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
 
@@ -99,7 +100,11 @@
       <button id="btn-new-reading">🔄 もう一度</button>
     </div>
     <button id="btn-ask-boss" class="ask-boss-btn">🔮 ボスに詳しく鑑定してもらう</button>
-    <div class="boss-reply">
+    <div id="boss-reply-direct" class="boss-reply" hidden>
+      <p class="boss-reply-label">ボスの詳しい鑑定</p>
+      <div id="boss-reply-view" class="boss-reply-view" aria-live="polite"></div>
+    </div>
+    <div id="boss-reply-paste" class="boss-reply">
       <label for="boss-reply-text" class="boss-reply-label">ボスの詳しい鑑定（返ってきた文をここに貼ると、履歴に一緒に残せるよ）</label>
       <textarea id="boss-reply-text" rows="6" placeholder="ここに貼りつけ"></textarea>
     </div>
@@ -128,6 +133,6 @@
 
 <script src="data/cards.js?v=1"></script>
 <script src="data/spreads.js?v=6"></script>
-<script src="app.js?v=16"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>
