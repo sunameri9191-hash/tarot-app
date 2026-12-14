@@ -596,6 +596,61 @@ h1, h2, h3, .serif {
   box-shadow: 0 2px 8px var(--shadow);
 }
 
+/* ボスに詳しく鑑定してもらう */
+.ask-boss-btn {
+  width: 100%;
+  margin-top: 10px;
+  padding: 13px 8px;
+  border-radius: 12px;
+  border: none;
+  background: linear-gradient(135deg, var(--accent), var(--accent-dim));
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 10px var(--shadow);
+}
+.boss-reply { margin-top: 12px; }
+.boss-reply-label {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--accent-dim);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.boss-reply-view {
+  white-space: pre-wrap;
+  background: var(--bg-panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  font-size: 0.9rem;
+  line-height: 1.8;
+  box-shadow: 0 2px 10px var(--shadow);
+}
+.boss-reply-view.is-waiting { color: var(--text-dim); font-style: italic; }
+.ask-boss-btn:disabled { opacity: 0.6; cursor: default; }
+.boss-reply textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  resize: vertical;
+}
+.history-boss-reply {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+.history-boss-reply strong { color: var(--accent-dim); }
+
 /* 履歴 */
 .history-list { display: flex; flex-direction: column; gap: 10px; }
 .history-item {

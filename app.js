@@ -16,6 +16,8 @@ const state = {
   deckKey: null,
   spread: null,
   reading: null, // { spread, deckKey, drawn: [{position, card, orientation}] }
+  savedHistoryId: null, // 今の鑑定を履歴に保存したときのID（詳しい鑑定をあとから足すため）
+  bossReply: "", // ボスの詳しい鑑定（アプリの中で直接聞いたとき）
 };
 
 // ---------- 画面切り替え ----------
@@ -55,7 +57,7 @@ function loadCustomSpreads() {
   catch { return []; }
 }
 function saveCustomSpreads(list) {
-  localStorage.setItem(CUSTOM_SPREADS_KEY, JSON.stringify(list));
+  try { localStorage.setItem(CUSTOM_SPREADS_KEY, JSON.stringify(list)); } catch { /* 保存できない環境では何もしない */ }
 }
 
 function renderSpreadList() {
@@ -740,6 +742,17 @@ document.getElementById("btn-to-result").addEventListener("click", () => {
   const view = document.getElementById("result-view");
   view.innerHTML = buildResultHtml(state.reading);
   view.dataset.plain = buildResultText(state.reading);
+  document.getElementById("boss-reply-text").value = "";
+  state.savedHistoryId = null;
+  state.bossReply = "";
+  if (bossAbort) bossAbort.abort();
+  const replyView = document.getElementById("boss-reply-view");
+  replyView.textContent = "";
+  replyView.classList.remove("is-waiting");
+  document.getElementById("boss-reply-direct").hidden = true;
+  const askBtn = document.getElementById("btn-ask-boss");
+  askBtn.disabled = false;
+  askBtn.textContent = ASK_BOSS_LABEL;
   showScreen("screen-result");
 });
 
@@ -870,6 +883,131 @@ document.getElementById("btn-copy").addEventListener("click", async () => {
   }
 });
 
+// ---------- ボスに詳しく鑑定してもらう ----------
+// claude.ai の中で開いたとき（アーティファクト）は、その場で Claude に聞いて答えを画面に出す。
+// GitHub Pages などふつうのページでは、Claude を新しいタブで開いてお願いの文を入れる。
+const ASK_BOSS_LABEL = "🔮 ボスに詳しく鑑定してもらう";
+let bossSample = null;
+let bossAbort = null;
+
+if (window.claude && typeof window.claude.use === "function") {
+  window.claude.use("sample").then(s => {
+    if (!s) return;
+    bossSample = s;
+    // 直接返ってくるので、貼りつけ欄はいらない
+    document.getElementById("boss-reply-paste").hidden = true;
+  }).catch(() => {});
+}
+
+function buildBossPrompt(resultText) {
+  return [
+    "ボス、タロットを引いたよ。この結果を詳しく鑑定してほしいな。",
+    "",
+    resultText,
+    "",
+    "お願いしたいこと：",
+    "・カード1枚ずつ、その位置でどんな意味になるか",
+    "・カード同士のつながりと、全体の流れ",
+    "・占いたいことへの答えと、これからのアドバイス",
+  ].join("\n");
+}
+
+// アプリの中で直接聞くときの指示（Claude はこのページのことを覚えていないので、毎回ぜんぶ伝える）
+function buildBossDirectPrompt(resultText) {
+  return [
+    "あなたは経験豊かなタロット鑑定師で、相談者からは「ボス」と呼ばれています。",
+    "一人称は「僕」。やわらかく、少しお茶目で、でも頼れる口調で話してください。相談者を「君」とは呼ばないでください。",
+    "下のタロットの結果を、相談者のために詳しく鑑定してください。",
+    "",
+    "書き方：",
+    "・日本語で、全体で600〜1000字くらい",
+    "・Markdown の記号（#、*、** など）は使わない。見出しは【】でくくる",
+    "・【1枚ずつの読み解き】では、カードごとに「位置：カード名（向き）」を1行書き、その位置での意味を2〜4文で",
+    "・【全体の流れ】では、カード同士のつながりを読む",
+    "・【答えとアドバイス】では、占いたいことへの答えと、具体的にできることを伝える",
+    "・占いたいことが書かれていないときは、今の運勢として読む",
+    "・不安をあおらず、逆位置も成長のヒントとして伝える",
+    "",
+    "タロットの結果：",
+    resultText,
+  ].join("\n");
+}
+
+function setBossReply(text) {
+  state.bossReply = text;
+  // 保存済みの履歴があれば、そこにも反映する
+  if (!state.savedHistoryId) return;
+  const list = loadHistory();
+  const entry = list.find(e => e.id === state.savedHistoryId);
+  if (!entry) return;
+  entry.bossReply = text;
+  saveHistoryList(list);
+}
+
+function currentBossReply() {
+  return bossSample ? (state.bossReply || "") : document.getElementById("boss-reply-text").value.trim();
+}
+
+async function askBossDirect(resultText) {
+  const btn = document.getElementById("btn-ask-boss");
+  const view = document.getElementById("boss-reply-view");
+  document.getElementById("boss-reply-direct").hidden = false;
+  view.textContent = "ボスがカードを読んでるよ…";
+  view.classList.add("is-waiting");
+  btn.disabled = true;
+  btn.textContent = "鑑定中…";
+  if (bossAbort) bossAbort.abort();
+  const abort = new AbortController();
+  bossAbort = abort;
+  try {
+    const res = await bossSample(buildBossDirectPrompt(resultText), {
+      signal: abort.signal,
+      onText: ({ text }) => {
+        if (bossAbort !== abort || !text) return;
+        view.classList.remove("is-waiting");
+        view.textContent = text;
+      },
+    });
+    if (bossAbort !== abort) return;
+    view.classList.remove("is-waiting");
+    view.textContent = res.text;
+    setBossReply(res.text.trim());
+    btn.textContent = "🔮 もう一度鑑定してもらう";
+  } catch (err) {
+    if (bossAbort !== abort) return;
+    view.classList.remove("is-waiting");
+    const code = err && err.code;
+    if (code === "not_granted") {
+      view.textContent = "ボスに聞く許可がもらえなかったみたい。許可してからもう一度押してね。";
+    } else if (code === "rate_limited") {
+      view.textContent = "いまは聞ける回数がいっぱいみたい。少し時間をおいてから、もう一度押してね。";
+    } else {
+      view.textContent = "うまく届かなかった。電波のいいところで、もう一度押してね。";
+    }
+    btn.textContent = ASK_BOSS_LABEL;
+  } finally {
+    if (bossAbort === abort) btn.disabled = false;
+  }
+}
+
+document.getElementById("btn-ask-boss").addEventListener("click", async () => {
+  const text = document.getElementById("result-view").dataset.plain || "";
+  if (bossSample) {
+    askBossDirect(text);
+    return;
+  }
+  const prompt = buildBossPrompt(text);
+  // うまく入力欄に入らなかったときのために、クリップボードにも入れておく
+  try { await navigator.clipboard.writeText(prompt); } catch { /* 失敗しても開くのは続ける */ }
+  window.open("https://claude.ai/new?q=" + encodeURIComponent(prompt), "_blank", "noopener");
+  flashButton(document.getElementById("btn-ask-boss"), "Claude を開いたよ（文はコピー済み）");
+});
+
+// 詳しい鑑定を貼ったあとに保存済みなら、その履歴にも反映する
+document.getElementById("boss-reply-text").addEventListener("change", () => {
+  setBossReply(document.getElementById("boss-reply-text").value.trim());
+});
+
 function flashButton(btn, msg) {
   const original = btn.textContent;
   btn.textContent = msg;
@@ -890,18 +1028,27 @@ function loadHistory() {
 }
 
 function saveHistoryList(list) {
-  localStorage.setItem(HISTORY_KEY, JSON.stringify(list));
+  try { localStorage.setItem(HISTORY_KEY, JSON.stringify(list)); } catch { /* 保存できない環境では何もしない */ }
 }
 
 document.getElementById("btn-save-history").addEventListener("click", () => {
   const list = loadHistory();
-  list.unshift({
-    id: Date.now(),
-    createdAt: new Date().toISOString(),
-    spreadName: state.reading.title,
-    deckLabel: DECKS[state.reading.deckKey].label,
-    text: document.getElementById("result-view").dataset.plain || "",
-  });
+  const bossReply = currentBossReply();
+  const existing = state.savedHistoryId && list.find(e => e.id === state.savedHistoryId);
+  if (existing) {
+    // 同じ鑑定を2回保存したときは、新しく増やさず詳しい鑑定だけ更新する
+    existing.bossReply = bossReply;
+  } else {
+    state.savedHistoryId = Date.now();
+    list.unshift({
+      id: state.savedHistoryId,
+      createdAt: new Date().toISOString(),
+      spreadName: state.reading.title,
+      deckLabel: DECKS[state.reading.deckKey].label,
+      text: document.getElementById("result-view").dataset.plain || "",
+      bossReply,
+    });
+  }
   saveHistoryList(list.slice(0, HISTORY_LIMIT));
   flashButton(document.getElementById("btn-save-history"), "保存した！");
 });
@@ -940,7 +1087,7 @@ function renderHistoryList() {
         <span>${entry.spreadName}（${entry.deckLabel}）</span>
         <span class="history-date">${formatDateTime(date)}</span>
       </div>
-      <div class="history-detail" hidden>${escapeHtml(entry.text)}</div>
+      <div class="history-detail" hidden>${escapeHtml(entry.text)}${entry.bossReply ? `<div class="history-boss-reply"><strong>🔮 ボスの詳しい鑑定</strong>\n${escapeHtml(entry.bossReply)}</div>` : ""}</div>
       <button class="history-delete">削除</button>
     `;
     const head = el.querySelector(".history-head");
