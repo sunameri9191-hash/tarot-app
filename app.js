@@ -16,6 +16,7 @@ const state = {
   deckKey: null,
   spread: null,
   reading: null, // { spread, deckKey, drawn: [{position, card, orientation}] }
+  savedHistoryId: null, // 今の鑑定を履歴に保存したときのID（詳しい鑑定をあとから足すため）
 };
 
 // ---------- 画面切り替え ----------
@@ -740,6 +741,8 @@ document.getElementById("btn-to-result").addEventListener("click", () => {
   const view = document.getElementById("result-view");
   view.innerHTML = buildResultHtml(state.reading);
   view.dataset.plain = buildResultText(state.reading);
+  document.getElementById("boss-reply-text").value = "";
+  state.savedHistoryId = null;
   showScreen("screen-result");
 });
 
@@ -870,6 +873,40 @@ document.getElementById("btn-copy").addEventListener("click", async () => {
   }
 });
 
+// ---------- ボスに詳しく鑑定してもらう ----------
+// 結果に読み解きのお願いを添えて、Claude を新しいタブで開く（文は入力欄に入った状態になる）
+function buildBossPrompt(resultText) {
+  return [
+    "ボス、タロットを引いたよ。この結果を詳しく鑑定してほしいな。",
+    "",
+    resultText,
+    "",
+    "お願いしたいこと：",
+    "・カード1枚ずつ、その位置でどんな意味になるか",
+    "・カード同士のつながりと、全体の流れ",
+    "・占いたいことへの答えと、これからのアドバイス",
+  ].join("\n");
+}
+
+document.getElementById("btn-ask-boss").addEventListener("click", async () => {
+  const text = document.getElementById("result-view").dataset.plain || "";
+  const prompt = buildBossPrompt(text);
+  // うまく入力欄に入らなかったときのために、クリップボードにも入れておく
+  try { await navigator.clipboard.writeText(prompt); } catch { /* 失敗しても開くのは続ける */ }
+  window.open("https://claude.ai/new?q=" + encodeURIComponent(prompt), "_blank", "noopener");
+  flashButton(document.getElementById("btn-ask-boss"), "Claude を開いたよ（文はコピー済み）");
+});
+
+// 詳しい鑑定を貼ったあとに保存済みなら、その履歴にも反映する
+document.getElementById("boss-reply-text").addEventListener("change", () => {
+  if (!state.savedHistoryId) return;
+  const list = loadHistory();
+  const entry = list.find(e => e.id === state.savedHistoryId);
+  if (!entry) return;
+  entry.bossReply = document.getElementById("boss-reply-text").value.trim();
+  saveHistoryList(list);
+});
+
 function flashButton(btn, msg) {
   const original = btn.textContent;
   btn.textContent = msg;
@@ -895,13 +932,22 @@ function saveHistoryList(list) {
 
 document.getElementById("btn-save-history").addEventListener("click", () => {
   const list = loadHistory();
-  list.unshift({
-    id: Date.now(),
-    createdAt: new Date().toISOString(),
-    spreadName: state.reading.title,
-    deckLabel: DECKS[state.reading.deckKey].label,
-    text: document.getElementById("result-view").dataset.plain || "",
-  });
+  const bossReply = document.getElementById("boss-reply-text").value.trim();
+  const existing = state.savedHistoryId && list.find(e => e.id === state.savedHistoryId);
+  if (existing) {
+    // 同じ鑑定を2回保存したときは、新しく増やさず詳しい鑑定だけ更新する
+    existing.bossReply = bossReply;
+  } else {
+    state.savedHistoryId = Date.now();
+    list.unshift({
+      id: state.savedHistoryId,
+      createdAt: new Date().toISOString(),
+      spreadName: state.reading.title,
+      deckLabel: DECKS[state.reading.deckKey].label,
+      text: document.getElementById("result-view").dataset.plain || "",
+      bossReply,
+    });
+  }
   saveHistoryList(list.slice(0, HISTORY_LIMIT));
   flashButton(document.getElementById("btn-save-history"), "保存した！");
 });
@@ -940,7 +986,7 @@ function renderHistoryList() {
         <span>${entry.spreadName}（${entry.deckLabel}）</span>
         <span class="history-date">${formatDateTime(date)}</span>
       </div>
-      <div class="history-detail" hidden>${escapeHtml(entry.text)}</div>
+      <div class="history-detail" hidden>${escapeHtml(entry.text)}${entry.bossReply ? `<div class="history-boss-reply"><strong>🔮 ボスの詳しい鑑定</strong>\n${escapeHtml(entry.bossReply)}</div>` : ""}</div>
       <button class="history-delete">削除</button>
     `;
     const head = el.querySelector(".history-head");
